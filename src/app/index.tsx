@@ -1,98 +1,142 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import NfcManager from 'react-native-nfc-manager';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { scanCard, ScanResult } from './NfcService';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
+// Define the internal state structure for a scanned card
+interface ScannedCardData {
+  name: string;
+  balance: number;
 }
 
-export default function HomeScreen() {
+export default function Index() {
+  const [hasNfc, setHasNfc] = useState<boolean | null>(null);
+  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [cardData, setCardData] = useState<ScannedCardData | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string>('');
+
+  useEffect(() => {
+    async function checkNfc() {
+      const supported = await NfcManager.isSupported();
+      setHasNfc(supported);
+      if (supported) {
+        await NfcManager.start();
+      }
+    }
+    checkNfc();
+  }, []);
+
+  const handleScan = async (): Promise<void> => {
+    setIsScanning(true);
+    setCardData(null);
+    setErrorMsg('');
+
+    const result: ScanResult = await scanCard();
+
+    if (result.success) {
+      setCardData({ name: result.cardName, balance: result.balance });
+    } else {
+      setErrorMsg(result.error ?? 'Unknown error occurred');
+    }
+    
+    setIsScanning(false);
+  };
+
+  const formatIDR = (amount: number): string => {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0
+    }).format(amount);
+  };
+
+  if (hasNfc === false) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>Your device does not support NFC.</Text>
+      </View>
+    );
+  }
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>Tap & Check</Text>
+        <Text style={styles.subtitle}>Indonesian E-Money Reader</Text>
+      </View>
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+      <View style={styles.cardContainer}>
+        {isScanning ? (
+          <View style={styles.scanState}>
+            <ActivityIndicator size="large" color="#4F8EF7" />
+            <Text style={styles.scanText}>Ready to Scan</Text>
+            <Text style={styles.scanSubText}>Hold your card against the back of your phone</Text>
+          </View>
+        ) : cardData ? (
+          <View style={styles.resultState}>
+            <Text style={styles.cardName}>{cardData.name}</Text>
+            <Text style={styles.balanceLabel}>Current Balance</Text>
+            <Text style={styles.balanceText}>{formatIDR(cardData.balance)}</Text>
+          </View>
+        ) : (
+          <View style={styles.idleState}>
+            <Text style={styles.idleText}>No card scanned yet.</Text>
+          </View>
+        )}
+      </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+      {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+      <TouchableOpacity 
+        style={[styles.button, isScanning && styles.buttonDisabled]} 
+        onPress={handleScan}
+        disabled={isScanning}
+      >
+        <Text style={styles.buttonText}>
+          {isScanning ? 'Scanning...' : 'Scan Card Now'}
+        </Text>
+      </TouchableOpacity>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: '#121212', padding: 20, justifyContent: 'space-between' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#121212' },
+  header: { marginTop: 40, alignItems: 'center' },
+  title: { fontSize: 32, fontWeight: 'bold', color: '#FFFFFF' },
+  subtitle: { fontSize: 16, color: '#A0A0A0', marginTop: 8 },
+  cardContainer: {
+    backgroundColor: '#1E1E1E',
+    borderRadius: 20,
+    padding: 30,
+    height: 300,
     justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
     alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+    elevation: 10,
   },
-  heroSection: {
+  scanState: { alignItems: 'center' },
+  scanText: { color: '#4F8EF7', fontSize: 20, fontWeight: '600', marginTop: 20 },
+  scanSubText: { color: '#A0A0A0', fontSize: 14, textAlign: 'center', marginTop: 10, paddingHorizontal: 20 },
+  resultState: { alignItems: 'center', width: '100%' },
+  cardName: { color: '#FFFFFF', fontSize: 22, fontWeight: '600', marginBottom: 30 },
+  balanceLabel: { color: '#A0A0A0', fontSize: 14, textTransform: 'uppercase', letterSpacing: 1 },
+  balanceText: { color: '#4DE595', fontSize: 36, fontWeight: 'bold', marginTop: 5 },
+  idleState: { alignItems: 'center' },
+  idleText: { color: '#555555', fontSize: 16 },
+  errorText: { color: '#FF6B6B', textAlign: 'center', fontSize: 16, marginTop: 20 },
+  button: {
+    backgroundColor: '#4F8EF7',
+    paddingVertical: 18,
+    borderRadius: 15,
     alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    marginBottom: 20,
   },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+  buttonDisabled: { backgroundColor: '#2A4474' },
+  buttonText: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold' },
 });
